@@ -7,13 +7,19 @@ import (
 	"time"
 
 	"github.com/gptHarshit/olx-api/internal/config"
+	"github.com/gptHarshit/olx-api/internal/db"
 	"github.com/gptHarshit/olx-api/internal/handlers"
 )
 
 func main() {
 	cfg := config.MustLoad()
+	_, err := db.Connect(cfg.DatabaseUrl)
+	if err != nil {
+		log.Fatalf("main.database.connect %v", err)
+	}
 
-	fmt.Println("starting olx server...")
+	fmt.Println("Database Connected Succesfully...")
+	fmt.Println("Olx Server Started Running...")
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", handlers.Health)

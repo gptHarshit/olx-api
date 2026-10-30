@@ -27,7 +27,7 @@ func MustLoad() Config {
 	}
 
 	dbUrl := os.Getenv("DATABASE_URL")
-	if env == "" {
+	if dbUrl == "" {
 		panic("Database URL is required")
 	}
 

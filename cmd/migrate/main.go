@@ -32,7 +32,7 @@ func main() {
 			log.Fatalf("m.Up %v", err)
 		}
 	case "down":
-		if err := m.Down(); err != nil {
+		if err := m.Steps(-1); err != nil {
 			log.Fatalf("m.Down %v", err)
 		}
 	default:

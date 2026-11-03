@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/gptHarshit/olx-api/internal/config"
@@ -18,11 +20,19 @@ func main() {
 		log.Fatalf("main.database.connect %v", err)
 	}
 
+	handler := slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		AddSource: true,
+		Level:     slog.LevelInfo,
+	})
+	logger := slog.New(handler)
+
+	slog.SetDefault(logger)
+
 	fmt.Println("Database Connected Succesfully...")
 	fmt.Println("Olx Server Started Running...")
 	mux := http.NewServeMux()
 
-	lh := handlers.NewListingHandler(db)
+	lh := handlers.NewListingHandler(db, logger)
 
 	mux.HandleFunc("GET /healthz", handlers.Health)
 	mux.HandleFunc("GET /listings", lh.List)

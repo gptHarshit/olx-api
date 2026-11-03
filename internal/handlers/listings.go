@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"log"
+	"log/slog"
 	"net/http"
 )
 
@@ -17,12 +18,14 @@ type listing struct {
 }
 
 type ListingHandler struct {
-	db *sql.DB
+	db     *sql.DB
+	logger *slog.Logger
 }
 
-func NewListingHandler(db *sql.DB) *ListingHandler {
+func NewListingHandler(db *sql.DB, logger *slog.Logger) *ListingHandler {
 	return &ListingHandler{
-		db: db,
+		db:     db,
+		logger: logger,
 	}
 }
 
@@ -34,7 +37,7 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 				LIMIT 100`)
 
 	if err != nil {
-		log.Printf("db.Query %v", err)
+		lh.logger.Error("listing query error", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -45,15 +48,16 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var l listing
 		if err := rows.Scan(&l.ID, &l.Title, &l.Description, &l.Price, &l.City, &l.CreatedAt); err != nil {
-			log.Printf("rows.Scan %v", err)
+			lh.logger.Error("rows scan error", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
 		}
 		listings = append(listings, l)
 	}
+	lh.logger.Info("listing query success", "count", len(listings))
 
 	if err := rows.Err(); err != nil {
-		log.Printf("rows.ERR %v", err)
+		lh.logger.Error("listing query error", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -67,9 +71,11 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	ctx := r.Context()
-	_, err := lh.db.ExecContext(ctx, `DELETE FROM listings WHERE id = $1`, id)
+	_, err := lh.db.ExecContext(ctx, `DELETE FROM listing WHERE id = $1`, id)
+
+	lh.logger.Error("Failed to delete listing", "id", id, "error", err)
 	if err != nil {
-		log.Printf("db.Exec %v", err)
+		lh.logger.Error("listing delete error", "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

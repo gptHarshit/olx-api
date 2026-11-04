@@ -85,7 +85,7 @@ func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var req listing
+	var req CreateListingRequest
 	ctx := r.Context()
 	requestId := middleware.RequestIDFromContext(ctx)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -93,12 +93,12 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, "Malformed JSON", http.StatusBadRequest, httpx.CodeMalformedJSON)
 		return
 	}
-	
-	row := lh.db.QueryRowContext(ctx, `INSERT INTO listings (title, description, price, city) VALUES ($1, $2, $3, $4) RETURNING id`,
+
+	row := lh.db.QueryRowContext(ctx, `INSERT INTO listings (title, description, price, city) VALUES ($1, $2, $3, $4) RETURNING id,title, created_at`,
 		req.Title, req.Description, req.Price, req.City)
 
-	var Id string
-	if err := row.Scan(&Id); err != nil {
+	var out CreateListingResponse
+	if err := row.Scan(&out.ID, &out.Title, &out.CreatedAt); err != nil {
 		lh.logger.Error("listing create insert error", "err", err, "request_id", requestId)
 		httpx.Error(w, "internal error", http.StatusInternalServerError, httpx.CodeInternalError)
 		return
@@ -106,5 +106,5 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]string{"id": Id})
+	_ = json.NewEncoder(w).Encode(out)
 }

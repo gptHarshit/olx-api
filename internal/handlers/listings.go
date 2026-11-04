@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/gptHarshit/olx-api/internal/httpx"
 	"github.com/gptHarshit/olx-api/internal/middleware"
 )
 
@@ -76,7 +77,8 @@ func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	_, err := lh.db.ExecContext(ctx, `DELETE FROM listing WHERE id = $1`, id)
 	if err != nil {
 		lh.logger.Error("listings delete error", "request_id", requestId, "err", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+		httpx.Error(w, "Something went Wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		// http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

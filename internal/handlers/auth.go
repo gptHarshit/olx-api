@@ -4,14 +4,17 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
-	"golang.org/x/crypto/bcrypt"
-
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/gptHarshit/olx-api/internal/config"
 	"github.com/gptHarshit/olx-api/internal/httpx"
 	"github.com/gptHarshit/olx-api/internal/middleware"
 	"github.com/jackc/pgx/v5/pgconn"
+	"golang.org/x/crypto/bcrypt"
 )
 
 type user struct {
@@ -25,12 +28,14 @@ type user struct {
 type AuthHandler struct {
 	db     *sql.DB
 	logger *slog.Logger
+	cfg    config.Config
 }
 
-func NewAuthHandler(db *sql.DB, logger *slog.Logger) *AuthHandler {
+func NewAuthHandler(db *sql.DB, logger *slog.Logger, cfg config.Config) *AuthHandler {
 	return &AuthHandler{
 		db:     db,
 		logger: logger,
+		cfg:    cfg,
 	}
 }
 
@@ -83,6 +88,75 @@ func (ah *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
+
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (ah *AuthHandler) Signin(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	requestId := middleware.RequestIDFromContext(ctx)
+	fmt.Printf("ID %s", requestId)
+	var req SigninRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ah.logger.Error("failed to Decode the signin request", "err", err)
+		httpx.Error(w, "invaid body", http.StatusBadRequest, httpx.CodeMalformedJSON)
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		var verr *ValidationError
+		errors.As(err, &verr)
+		ah.logger.Error("email is not valid", "err", err)
+		httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeValidationFailed, verr.Field)
+		return
+	}
+
+	var u user
+	row := ah.db.QueryRowContext(ctx, `SELECT id, email, password FROM users WHERE email = $1`, req.Email)
+	err := row.Scan(&u.ID, &u.Email, &u.Password)
+
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			ah.logger.Error("Email does not exist", "err", err)
+			httpx.Error(w, "email or password does not match", http.StatusUnauthorized, httpx.CodeUnauthenticated)
+			return
+		}
+		ah.logger.Error("find Uswer by Email, failed", "err", err)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(req.Password)); err != nil {
+		ah.logger.Warn("passwprd mismatched", "user_id", u.ID)
+		httpx.Error(w, "email or password does not match", http.StatusUnauthorized, httpx.CodeUnauthenticated)
+		return
+	}
+	tokenTTL := 24 * time.Hour
+	now := time.Now()
+	claims := jwt.RegisteredClaims{
+		Subject:   u.ID,
+		IssuedAt:  jwt.NewNumericDate(now),
+		ExpiresAt: jwt.NewNumericDate(now.Add(tokenTTL)),
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString([]byte(ah.cfg.JwtKey))
+
+	if err != nil {
+		ah.logger.Error("jwt signed failed", "err", err)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	out := SigninResponse{
+		Token:     signed,
+		ExpiresIn: int(tokenTTL.Seconds()),
+	}
+
+	ah.logger.Info("user Logged In Successfully", "request_id", requestId, "user_id", u.ID)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
 
 	_ = json.NewEncoder(w).Encode(out)
 }

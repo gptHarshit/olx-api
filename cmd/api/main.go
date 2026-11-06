@@ -34,13 +34,14 @@ func main() {
 	mux := http.NewServeMux()
 
 	lh := handlers.NewListingHandler(db, logger)
-	ah := handlers.NewAuthHandler(db, logger)
+	ah := handlers.NewAuthHandler(db, logger , cfg)
 
 	mux.HandleFunc("GET /healthz", handlers.Health)
 	mux.HandleFunc("GET /listings", lh.List)
 	mux.HandleFunc("DELETE /listings/{id}", lh.Delete)
 	mux.HandleFunc("POST /listings", lh.Create)
 	mux.HandleFunc("POST /signup", ah.Signup)
+	mux.HandleFunc("POST /signin", ah.Signin)
 
 	handler := middleware.RequestID(mux)
 

@@ -77,10 +77,16 @@ func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	ctx := r.Context()
 	requestId := middleware.RequestIDFromContext(ctx)
-	_, err := lh.db.ExecContext(ctx, `DELETE FROM listings WHERE id = $1`, id)
+	userID, ok := middleware.UserIDFromContext(ctx)
+	if !ok {
+		lh.logger.Error("no userid found in context", "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+	_, err := lh.db.ExecContext(ctx, `DELETE FROM listings WHERE id = $1 AND user_id = $2`, id, userID)
 	if err != nil {
-		lh.logger.Error("listings delete error", "request_id", requestId, "err", err)
-		httpx.Error(w, "Something went Wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		lh.logger.Error("delete failed", "request_id", requestId, "err", err)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
 		// http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

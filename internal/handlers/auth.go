@@ -31,6 +31,8 @@ type AuthHandler struct {
 	cfg    config.Config
 }
 
+var dummyHash string = "jbfhdsbyfbewruyfewiufbiusdbvi"
+
 func NewAuthHandler(db *sql.DB, logger *slog.Logger, cfg config.Config) *AuthHandler {
 	return &AuthHandler{
 		db:     db,
@@ -118,6 +120,7 @@ func (ah *AuthHandler) Signin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			ah.logger.Error("Email does not exist", "err", err)
+			_ : bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(u.Password))
 			httpx.Error(w, "email or password does not match", http.StatusUnauthorized, httpx.CodeUnauthenticated)
 			return
 		}

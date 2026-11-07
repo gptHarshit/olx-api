@@ -7,17 +7,19 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/google/uuid"
 	"github.com/gptHarshit/olx-api/internal/httpx"
 	"github.com/gptHarshit/olx-api/internal/middleware"
 )
 
 type listing struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Price       int64  `json:"price"`
-	City        string `json:"city"`
-	CreatedAt   string `json:"created_at"`
+	ID          string    `json:"id"`
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Price       int64     `json:"price"`
+	City        string    `json:"city"`
+	UserID      uuid.UUID `json:"user_id"`
+	CreatedAt   string    `json:"created_at"`
 }
 
 type ListingHandler struct {
@@ -89,6 +91,13 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req CreateListingRequest
 	ctx := r.Context()
 	requestId := middleware.RequestIDFromContext(ctx)
+	userID, ok := middleware.UserIDFromContext(ctx)
+	if !ok {
+		lh.logger.Error("no userid found in context", "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		lh.logger.Error("listing create decode error", "err", err, "request_id", requestId)
 		httpx.Error(w, "Malformed JSON", http.StatusBadRequest, httpx.CodeMalformedJSON)
@@ -102,8 +111,8 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row := lh.db.QueryRowContext(ctx, `INSERT INTO listings (title, description, price, city) VALUES ($1, $2, $3, $4) RETURNING id,title, created_at`,
-		req.Title, req.Description, req.Price, req.City)
+	row := lh.db.QueryRowContext(ctx, `INSERT INTO listings (user_id, title, description, price, city) VALUES ($1, $2, $3, $4, $5) RETURNING id,title, created_at`,
+		userID, req.Title, req.Description, req.Price, req.City)
 
 	var out CreateListingResponse
 	if err := row.Scan(&out.ID, &out.Title, &out.CreatedAt); err != nil {

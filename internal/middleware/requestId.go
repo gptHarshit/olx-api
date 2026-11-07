@@ -7,12 +7,6 @@ import (
 	"github.com/google/uuid"
 )
 
-type ctxKey int
-
-const (
-	requestIDKey ctxKey = iota
-)
-
 const (
 	requestId = "X-Request-ID"
 )
@@ -31,6 +25,6 @@ func RequestID(next http.Handler) http.Handler {
 }
 
 func RequestIDFromContext(ctx context.Context) string {
-	requestId := ctx.Value(requestIDKey).(string)
+	requestId, _ := ctx.Value(requestIDKey).(string)
 	return requestId
 }

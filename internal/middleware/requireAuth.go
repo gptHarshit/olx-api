@@ -8,15 +8,12 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/gptHarshit/olx-api/internal/httpx"
 )
 
 const (
 	authorization = "Authorization"
-)
-
-const (
-	UserIdKey = "user_id"
 )
 
 type AuthClaims struct {
@@ -58,9 +55,21 @@ func RequireAuth(logger *slog.Logger, secret string) func(next http.Handler) htt
 				return
 			}
 
-			ctxWithUserID := context.WithValue(ctx, UserIdKey, claims.Subject)
+			userId, err := uuid.Parse(claims.Subject)
+			if err != nil {
+				log.Error("string to uuid failed", "err", err)
+				httpx.Error(w, "token is invalid or expires", http.StatusUnauthorized, httpx.CodeUnauthenticated)
+				return
+			}
+
+			ctxWithUserID := context.WithValue(ctx, userIdKey, userId)
 
 			next.ServeHTTP(w, r.WithContext(ctxWithUserID))
 		})
 	}
+}
+
+func UserIDFromContext(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(userIdKey).(uuid.UUID)
+	return id, ok
 }

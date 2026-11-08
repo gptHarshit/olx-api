@@ -60,3 +60,8 @@ type SigninResponse struct {
 	Token     string
 	ExpiresIn int
 }
+
+type UserDataResponse struct {
+	Name  string
+	Email string
+}

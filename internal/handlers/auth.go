@@ -120,7 +120,8 @@ func (ah *AuthHandler) Signin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			ah.logger.Error("Email does not exist", "err", err)
-			_ : bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(u.Password))
+		_:
+			bcrypt.CompareHashAndPassword([]byte(dummyHash), []byte(u.Password))
 			httpx.Error(w, "email or password does not match", http.StatusUnauthorized, httpx.CodeUnauthenticated)
 			return
 		}
@@ -157,6 +158,36 @@ func (ah *AuthHandler) Signin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ah.logger.Info("user Logged In Successfully", "request_id", requestId, "user_id", u.ID)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+func (ah *AuthHandler) UserData(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	requestId := middleware.RequestIDFromContext(ctx)
+	UserID, ok := middleware.UserIDFromContext(ctx)
+
+	if !ok {
+		ah.logger.Error("no userId found in context", "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	var user UserDataResponse
+	row := ah.db.QueryRowContext(ctx, `SELECT name, email FROM users WHERE id = $1`, UserID)
+	if err := row.Scan(&user.Name, &user.Email); err != nil {
+		ah.logger.Error("Unable to fetch the user data", "user_id", UserID, "request_id", requestId, "err", err)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	out := UserDataResponse{
+		Name:  user.Name,
+		Email: user.Email,
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

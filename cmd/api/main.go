@@ -43,6 +43,7 @@ func main() {
 	mux.Handle("POST /listings", requireAuth(http.HandlerFunc(lh.Create)))
 	mux.HandleFunc("POST /signup", ah.Signup)
 	mux.HandleFunc("POST /signin", ah.Signin)
+	mux.Handle("GET /me", requireAuth(http.HandlerFunc(ah.UserData)))
 
 	handler := middleware.RequestID(mux)
 

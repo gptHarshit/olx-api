@@ -72,6 +72,7 @@ func (uh UploadHandler) Presign(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Printf("Extension: %s", extension)
+		key := mintUploadKey(UserID,extension)
 	}
 
 	w.Write([]byte("All Okk from presign"))

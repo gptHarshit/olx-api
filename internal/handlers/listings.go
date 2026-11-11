@@ -9,7 +9,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gptHarshit/olx-api/internal/httpx"
+	"github.com/gptHarshit/olx-api/internal/jobs"
 	"github.com/gptHarshit/olx-api/internal/middleware"
+	"github.com/gptHarshit/olx-api/internal/storage"
 )
 
 type listing struct {
@@ -23,14 +25,16 @@ type listing struct {
 }
 
 type ListingHandler struct {
-	db     *sql.DB
-	logger *slog.Logger
+	db      *sql.DB
+	logger  *slog.Logger
+	storage *storage.Client
 }
 
-func NewListingHandler(db *sql.DB, logger *slog.Logger) *ListingHandler {
+func NewListingHandler(db *sql.DB, logger *slog.Logger, storage *storage.Client) *ListingHandler {
 	return &ListingHandler{
-		db:     db,
-		logger: logger,
+		db:      db,
+		logger:  logger,
+		storage: storage,
 	}
 }
 
@@ -94,7 +98,6 @@ func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var req CreateListingRequest
 	ctx := r.Context()
 	requestId := middleware.RequestIDFromContext(ctx)
 	userID, ok := middleware.UserIDFromContext(ctx)
@@ -103,7 +106,7 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
 		return
 	}
-
+	var req CreateListingRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		lh.logger.Error("listing create decode error", "err", err, "request_id", requestId)
 		httpx.Error(w, "Malformed JSON", http.StatusBadRequest, httpx.CodeMalformedJSON)
@@ -117,17 +120,119 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row := lh.db.QueryRowContext(ctx, `INSERT INTO listings (user_id, title, description, price, city) VALUES ($1, $2, $3, $4, $5) RETURNING id,title, created_at`,
-		userID, req.Title, req.Description, req.Price, req.City)
+	listingID := uuid.New()
+
+	sources := make([]jobs.ImageSource, 0, len(req.ImageKeys))
+	// stores image uuid with it's extension
+	imageKeys := make([]string, 0, len(req.ImageKeys))
+
+	for _, key := range req.ImageKeys {
+		imageID, _, err := ParseUploadKeys(key, userID)
+		if err != nil {
+			lh.logger.Error("failed to parse image key", "err", err, "request_id", requestId)
+			httpx.Error(w, "invalid image keys", http.StatusBadRequest, httpx.CodeMalformedJSON)
+			return
+		}
+
+		imageKeys = append(imageKeys, mintImageKey(imageID))
+		sources = append(sources, jobs.ImageSource{
+			UploadKey: key,
+			ObjectKey: mintFinalObjectKey(listingID, imageID),
+		})
+	}
+
+	for _, s := range sources {
+		contentLength, contentType, err := lh.storage.Head(ctx, s.UploadKey)
+
+		if errors.Is(err, storage.ErrNotFound) {
+			lh.logger.Error("failed to found the object at object key", "err", err, "request_id", requestId)
+			httpx.ValidationError(w, "no object found at object key", http.StatusBadGateway, httpx.CodeMalformedJSON, "image_keys")
+			return
+		}
+
+		if err != nil {
+			lh.logger.Error("failed to found the object at object key", "err", err, "request_id", requestId)
+			httpx.ValidationError(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError, "image_keys")
+			return
+		}
+
+		if contentLength <= 0 || contentLength > maxImageSizeAllowed {
+			lh.logger.Error("Image length is more then the Max Image Size", "err", err, "request_id", requestId)
+			httpx.ValidationError(w, "uploaded object size voilet the size limit", http.StatusBadRequest, httpx.CodeMalformedJSON, "image_keys")
+			return
+		}
+
+		_, ok := allowedImageType[contentType]
+		if !ok {
+			lh.logger.Error("Image type is other then the allowed type", "err", err, "request_id", requestId)
+			httpx.ValidationError(w, "uploaded object has an unsupported content type ", http.StatusBadRequest, httpx.CodeMalformedJSON, "image_keys")
+			return
+		}
+	}
+
+	tx, err := lh.db.BeginTx(ctx, nil)
+	if err != nil {
+		lh.logger.Error("BeginTX fialed to start", "err", err, "request_id", requestId)
+		httpx.Error(w, "something went wrong ", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	row := tx.QueryRowContext(ctx, `INSERT INTO listings (id, user_id, title, description, price, city) 
+	VALUES ($1, $2, $3, $4, $5, $6) 
+	RETURNING id,title,status, created_at`,
+		listingID, userID, req.Title, req.Description, req.Price, req.City)
 
 	var out CreateListingResponse
-	if err := row.Scan(&out.ID, &out.Title, &out.CreatedAt); err != nil {
+	if err := row.Scan(&out.ID, &out.Title, &out.Status, &out.CreatedAt); err != nil {
 		lh.logger.Error("listing create insert error", "err", err, "request_id", requestId)
 		httpx.Error(w, "internal error", http.StatusInternalServerError, httpx.CodeInternalError)
 		return
 	}
 
+	for i, imageKey := range imageKeys {
+		_, err := tx.ExecContext(ctx,
+			`INSERT INTO images (listing_id, object_key, position) VALUES ($1,$2,$3)`,
+			listingID, imageKey, int16(i))
+		if err != nil {
+			lh.logger.Error("Imserting image failed, tx.ExecContext", "err", err, "request_id", requestId)
+			httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+			return
+		}
+	}
+
+	payload, err := json.Marshal(jobs.ProcessImagePayload{
+		ListingID: listingID,
+		Sources:   sources,
+	})
+	if err != nil {
+		lh.logger.Error("json.Marshal failed", "err", err, "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	_, err = tx.ExecContext(ctx, `INSERT INTO jobs (kind,payload) VALUES ($1,$2)`,
+		jobs.KinfProcessListingImage, payload)
+	if err != nil {
+		lh.logger.Error("Imserting jobs failed, tx.ExecContext", "err", err, "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	if err := tx.Commit(); err != nil {
+		lh.logger.Error("tx.Commit(), commit failed", "err", err, "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	lh.logger.Error("listings created successfully", "listing_id", listingID,
+		"user_id", userID, "request_id", requestId)
+
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(http.StatusCreated)
+
 	_ = json.NewEncoder(w).Encode(out)
 }

@@ -48,7 +48,7 @@ func main() {
 	fmt.Println("Storage Initialised..")
 	mux := http.NewServeMux()
 
-	lh := handlers.NewListingHandler(db, logger)
+	lh := handlers.NewListingHandler(db, logger, store)
 	ah := handlers.NewAuthHandler(db, logger, cfg)
 	uh := handlers.NewUploadHandler(logger, store)
 

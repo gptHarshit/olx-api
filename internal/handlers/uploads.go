@@ -1,11 +1,11 @@
 package handlers
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gptHarshit/olx-api/internal/httpx"
 	"github.com/gptHarshit/olx-api/internal/middleware"
@@ -14,13 +14,13 @@ import (
 
 type UploadHandler struct {
 	logger *slog.Logger
-	store *storage.Client
+	store  *storage.Client
 }
 
 func NewUploadHandler(logger *slog.Logger, store *storage.Client) *UploadHandler {
 	return &UploadHandler{
 		logger: logger,
-		store: store,
+		store:  store,
 	}
 }
 
@@ -58,7 +58,10 @@ func (uh UploadHandler) Presign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	uploads := make([]PresignUpload, 0, len(req.Files))
+
 	for _, f := range req.Files {
+
 		extension, ok := allowedImageType[f.ContentType]
 		if !ok {
 			log.Error("Uploaded file type other then allowed", "user_id", UserID)
@@ -72,8 +75,27 @@ func (uh UploadHandler) Presign(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		fmt.Printf("Extension: %s", extension)
-		key := mintUploadKey(UserID,extension)
+		key := mintUploadKey(UserID, extension)
+		url, err := uh.store.PresignUpload(ctx, key, f.ContentType, f.SizeBytes, presignTTL)
+		if err != nil {
+			log.Error("presigned failed", "err", err, "key", key)
+			httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+			return
+		}
+
+		uploads = append(uploads, PresignUpload{
+			UploadURL: url,
+			ObjectKey: key,
+			ExpiresAt: time.Now().Add(presignTTL),
+		})
 	}
 
-	w.Write([]byte("All Okk from presign"))
+	log.Info("presined upload issued", "count", len(uploads))
+	w.Header().Set("Content-Type", "application/json")
+
+	out := PresignResponse{
+		Uploads: uploads,
+	}
+
+	_ = json.NewEncoder(w).Encode(out)
 }

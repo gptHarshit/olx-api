@@ -215,7 +215,7 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	}
 
 	_, err = tx.ExecContext(ctx, `INSERT INTO jobs (kind,payload) VALUES ($1,$2)`,
-		jobs.KinfProcessListingImage, payload)
+		jobs.KindProcessListingImage, payload)
 	if err != nil {
 		lh.logger.Error("Imserting jobs failed, tx.ExecContext", "err", err, "request_id", requestId)
 		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
@@ -228,7 +228,7 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lh.logger.Error("listings created successfully", "listing_id", listingID,
+	lh.logger.Info("listings created successfully", "listing_id", listingID,
 		"user_id", userID, "request_id", requestId)
 
 	w.Header().Set("Content-Type", "application/json")

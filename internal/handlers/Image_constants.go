@@ -35,7 +35,7 @@ func mintUploadKey(userID uuid.UUID, ext string) string {
 
 // {listingsPrefix}/{listingId}/{imageID}.jpg
 func mintFinalObjectKey(listingId, imageID uuid.UUID) string {
-	return fmt.Sprintf("%s/%s/%s.%s", listingPrefix, listingId, mintImageKey(imageID))
+	return fmt.Sprintf("%s/%s/%s", listingPrefix, listingId, mintImageKey(imageID))
 }
 
 func ParseUploadKeys(key string, userID uuid.UUID) (uuid.UUID, string, error) {

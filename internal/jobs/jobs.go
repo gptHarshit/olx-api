@@ -14,4 +14,4 @@ type ProcessImagePayload struct {
 	Sources   []ImageSource `json:"sources"`
 }
 
-const KinfProcessListingImage = "process_listing_image"
+const KindProcessListingImage = "process_listing_image"

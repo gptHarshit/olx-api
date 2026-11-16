@@ -14,6 +14,7 @@ import (
 	"github.com/gptHarshit/olx-api/internal/handlers"
 	"github.com/gptHarshit/olx-api/internal/middleware"
 	"github.com/gptHarshit/olx-api/internal/storage"
+	"github.com/gptHarshit/olx-api/internal/worker"
 )
 
 func main() {
@@ -44,8 +45,13 @@ func main() {
 		log.Fatalf("main.Storage.r2", err)
 	}
 
-	fmt.Println("Olx Server Started Running...")
 	fmt.Println("Storage Initialised..")
+
+	wrk := worker.New(db, store, logger)
+	go wrk.Run(context.TODO())
+
+	fmt.Println("Olx Server Started Running...")
+
 	mux := http.NewServeMux()
 
 	lh := handlers.NewListingHandler(db, logger, store)

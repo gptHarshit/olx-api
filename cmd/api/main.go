@@ -42,7 +42,7 @@ func main() {
 	})
 
 	if err != nil {
-		log.Fatalf("main.Storage.r2", err)
+		log.Fatalf("main.Storage.r2 %v", err)
 	}
 
 	fmt.Println("Storage Initialised..")

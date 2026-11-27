@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 type CreateListingRequest struct {
@@ -12,6 +14,24 @@ type CreateListingRequest struct {
 	Price       int64    `json:"price"`
 	City        string   `json:"city"`
 	ImageKeys   []string `json:"image_keys"`
+}
+
+type ImageResponse struct {
+	ID        string `json:"id"`
+	ObjectKey string `json:"object_key"`
+	Position  int16  `json:"position"`
+}
+
+type GetListingResponse struct {
+	ID          string          `json:"id"`
+	Title       string          `json:"title"`
+	Description string          `json:"description"`
+	Price       int64           `json:"price"`
+	City        string          `json:"city"`
+	Status      string          `json:"status"`
+	UserID      uuid.UUID       `json:"user_id"`
+	Images      []ImageResponse `json:"images"`
+	CreatedAt   string          `json:"created_at"`
 }
 
 type CreateListingResponse struct {

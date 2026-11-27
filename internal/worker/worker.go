@@ -94,7 +94,7 @@ func (w *Worker) claimAndProcess(ctx context.Context) (bool, error) {
 			return false, err
 		}
 
-		if _, err := w.db.ExecContext(ctx, `UPDTAE jobs SET last_error = $1 WHERE id = $2`, err.Error(), id); err != nil {
+		if _, err := w.db.ExecContext(ctx, `UPDATE jobs SET last_error = $1 WHERE id = $2`, err.Error(), id); err != nil {
 			w.logger.Error("recording job error failed", "err", err)
 		}
 		return false, err
@@ -154,7 +154,7 @@ func (w *Worker) processImage(ctx context.Context, jobID int64, payload jobs.Pro
 	for i, img := range normalized {
 		key := payload.Sources[i].ObjectKey
 		// put normalized image into R2
-		if err := w.storage.Put(ctx, key, bytes.NewReader(img)); err != nil {
+		if err := w.storage.Put(ctx, key, "image/jpeg", bytes.NewReader(img)); err != nil {
 
 			return fmt.Errorf("put:%q: %w", key, err)
 		}

@@ -101,11 +101,13 @@ func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	return out.Body, nil
 }
 
-func (c *Client) Put(ctx context.Context, key string, body io.Reader) error {
+func (c *Client) Put(ctx context.Context, key string, contentType string, body io.Reader) error {
 	_, err := c.client.PutObject(ctx, &s3.PutObjectInput{
-		Bucket: aws.String(c.bucket),
-		Key:    aws.String(key),
-		Body:   body,
+		Bucket:       aws.String(c.bucket),
+		Key:          aws.String(key),
+		Body:         body,
+		ContentType:  aws.String(contentType),
+		CacheControl: aws.String("public, max-age=31536000, immutable"),
 	})
 	if err != nil {
 		return fmt.Errorf("storage put %q: %w", key, err)

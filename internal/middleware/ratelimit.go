@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gptHarshit/olx-api/internal/httpx"
@@ -14,7 +15,9 @@ import (
 )
 
 const (
-	trustedHeader = "X-Real-IP"
+	trustedHeader   = "X-Real-IP"
+	cleanupInterval = time.Minute * 2
+	bucketTTL       = time.Minute * 10
 )
 
 type bucket struct {
@@ -23,12 +26,15 @@ type bucket struct {
 }
 
 type limiter struct {
+	mu    sync.Mutex
 	items map[string]*bucket
 	limit rate.Limit
 	burst int
 }
 
-func (l limiter) allow(key string) bool {
+func (l *limiter) allow(key string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	item, ok := l.items[key]
 	if !ok {
 		item = &bucket{
@@ -47,6 +53,8 @@ func Ratelimit(logger *slog.Logger, limit rate.Limit, burst int) func(next http.
 		limit: limit,
 		burst: burst,
 	}
+
+	go l.cleanup()
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -76,4 +84,18 @@ func clientIP(r *http.Request, trustedHeader string) string {
 		return r.RemoteAddr
 	}
 	return ip
+}
+
+func (l *limiter) cleanup() {
+	ticker := time.NewTicker(cleanupInterval)
+	defer ticker.Stop()
+	l.mu.Lock()
+	for now := range ticker.C {
+		for key, item := range l.items {
+			if now.Sub(item.lastseen) > bucketTTL {
+				delete(l.items, key)
+			}
+		}
+	}
+	l.mu.Unlock()
 }

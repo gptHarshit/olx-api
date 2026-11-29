@@ -15,6 +15,7 @@ import (
 	"github.com/gptHarshit/olx-api/internal/middleware"
 	"github.com/gptHarshit/olx-api/internal/storage"
 	"github.com/gptHarshit/olx-api/internal/worker"
+	"golang.org/x/time/rate"
 )
 
 func main() {
@@ -58,18 +59,25 @@ func main() {
 	ah := handlers.NewAuthHandler(db, logger, cfg)
 	uh := handlers.NewUploadHandler(logger, store)
 
+	// rate.Every(time.Second*12) := 1 token will be filled in every 12 second
+	// 60 sec / request per minutes
+	// if request per minute allowed is 500 then 60/500 := 0.12
+	globalLimiter := middleware.Ratelimit(logger, rate.Every(time.Second), 100)
+	signinLimiter := middleware.Ratelimit(logger, rate.Every(time.Second*12), 5)
+	signupLimiter := middleware.Ratelimit(logger, rate.Every(time.Minute), 3)
+
 	requireAuth := middleware.RequireAuth(logger, cfg.JwtKey)
 
 	mux.HandleFunc("GET /healthz", handlers.Health)
 	mux.HandleFunc("GET /listings", lh.List)
 	mux.Handle("DELETE /listings/{id}", requireAuth(http.HandlerFunc(lh.Delete)))
 	mux.Handle("POST /listings", requireAuth(http.HandlerFunc(lh.Create)))
-	mux.HandleFunc("POST /signup", ah.Signup)
-	mux.HandleFunc("POST /signin", ah.Signin)
+	mux.Handle("POST /signup", signupLimiter(http.HandlerFunc(ah.Signup)))
+	mux.Handle("POST /signin", signinLimiter(http.HandlerFunc(ah.Signin)))
 	mux.Handle("GET /me", requireAuth(http.HandlerFunc(ah.UserData)))
 	mux.Handle("POST /uploads/presign", requireAuth(http.HandlerFunc(uh.Presign)))
 
-	handler := middleware.RequestID(mux)
+	handler := globalLimiter(middleware.RequestID(mux))
 
 	srv := http.Server{
 		Addr:         ":" + cfg.Port,

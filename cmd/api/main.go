@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/gptHarshit/olx-api/internal/config"
@@ -18,8 +21,17 @@ import (
 	"golang.org/x/time/rate"
 )
 
+const (
+	serverShutdownTimeout = time.Second * 15
+	workerShutdownTimeout = time.Second * 10
+)
+
 func main() {
 	cfg := config.MustLoad()
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	db, err := db.Connect(cfg.DatabaseUrl)
 	if err != nil {
 		log.Fatalf("main.database.connect %v", err)
@@ -49,7 +61,7 @@ func main() {
 	fmt.Println("Storage Initialised..")
 
 	wrk := worker.New(db, store, logger)
-	go wrk.Run(context.TODO())
+	go wrk.Run(ctx)
 
 	fmt.Println("Olx Server Started Running...")
 
@@ -86,9 +98,34 @@ func main() {
 		WriteTimeout: time.Second * 30,
 		IdleTimeout:  time.Second * 60,
 	}
-	log.Printf("Server is Running on the port %s", srv.Addr)
 
-	if err := srv.ListenAndServe(); err != nil {
-		log.Fatalf("Server Failed %v", err)
+	go func() {
+		log.Printf("Server is Running on the port %s", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Fatalf("Server Failed %v", err)
+		}
+	}()
+
+	log.Printf("After server block, block :- server ke dabbe ke baad")
+
+	<-ctx.Done()
+	stop()
+
+	srvShutDownCtx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
+	defer cancel()
+
+	if err := srv.Shutdown(srvShutDownCtx); err != nil {
+		logger.Error("server shutdown failed", "err", err)
 	}
+
+	/// wait for worker
+	select {
+	case <-wrk.Done():
+	case <-time.After(workerShutdownTimeout):
+		logger.Warn("worker still busy , exist anyway")
+	}
+
+	db.Close()
+	logger.Info("bye")
+
 }

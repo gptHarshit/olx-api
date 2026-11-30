@@ -36,6 +36,7 @@ type Worker struct {
 	db      *sql.DB
 	storage *storage.Client
 	logger  *slog.Logger
+	done    chan struct{}
 }
 
 func New(db *sql.DB, storage *storage.Client, logger *slog.Logger) *Worker {
@@ -43,20 +44,37 @@ func New(db *sql.DB, storage *storage.Client, logger *slog.Logger) *Worker {
 		db:      db,
 		storage: storage,
 		logger:  logger,
+		done:    make(chan struct{}),
 	}
 }
 
 func (w *Worker) Run(ctx context.Context) {
+	defer close(w.done)
 	w.logger.Info("Worker Started Successfully...")
 	for {
+		// agr hme kisi channel me data read bhi krna
+		// hai or execution block bhi n hoto ashe karenge
+		select {
+		case <-ctx.Done():
+			w.logger.Info("worker stopped")
+			return
+		default:
+		}
+
 		isEmpty, err := w.claimAndProcess(ctx)
 		if err != nil {
 			w.logger.Error("job failed", "err", err)
 		}
 
 		if isEmpty {
-			time.Sleep(pollInterval)
+			select {
+			case <-ctx.Done():
+				w.logger.Info("worker stopped")
+				return
+			case <-time.After(pollInterval):
+			}
 		}
+
 	}
 }
 
@@ -220,4 +238,8 @@ func (w *Worker) listingIdFor(kind string, payload []byte) (uuid.UUID, bool) {
 	default:
 		return uuid.Nil, false
 	}
+}
+
+func (w *Worker) Done() <-chan struct{} {
+	return w.done
 }

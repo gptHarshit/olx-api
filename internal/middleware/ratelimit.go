@@ -89,13 +89,27 @@ func clientIP(r *http.Request, trustedHeader string) string {
 func (l *limiter) cleanup() {
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
-	l.mu.Lock()
 	for now := range ticker.C {
+		l.mu.Lock()
 		for key, item := range l.items {
 			if now.Sub(item.lastseen) > bucketTTL {
 				delete(l.items, key)
 			}
 		}
+		l.mu.Unlock()
 	}
-	l.mu.Unlock()
 }
+
+// func (l *limiter) cleanup() {
+// 	ticker := time.NewTicker(cleanupInterval)
+// 	defer ticker.Stop()
+// 	l.mu.Lock()
+// 	for now := range ticker.C {
+// 		for key, item := range l.items {
+// 			if now.Sub(item.lastseen) > bucketTTL {
+// 				delete(l.items, key)
+// 			}
+// 		}
+// 		l.mu.Unlock()
+// 	}
+// }

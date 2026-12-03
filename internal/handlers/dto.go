@@ -22,6 +22,11 @@ type ImageResponse struct {
 	Position  int16  `json:"position"`
 }
 
+type ListListingsResponse struct {
+	Data       []GetListingResponse `json:"data"`
+	NextCursor *string              `json:"next_cursor"`
+}
+
 type GetListingResponse struct {
 	ID          string          `json:"id"`
 	Title       string          `json:"title"`
@@ -31,7 +36,7 @@ type GetListingResponse struct {
 	Status      string          `json:"status"`
 	UserID      uuid.UUID       `json:"user_id"`
 	Images      []ImageResponse `json:"images"`
-	CreatedAt   string          `json:"created_at"`
+	CreatedAt   time.Time       `json:"created_at"`
 }
 
 type CreateListingResponse struct {

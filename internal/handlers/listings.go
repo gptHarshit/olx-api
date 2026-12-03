@@ -1,11 +1,14 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/gptHarshit/olx-api/internal/httpx"
@@ -13,6 +16,27 @@ import (
 	"github.com/gptHarshit/olx-api/internal/middleware"
 	"github.com/gptHarshit/olx-api/internal/storage"
 )
+
+const (
+	defaultListingLimit = 20
+	MaxListingLimit     = 100
+)
+
+const queryWithoutCursor = `SELECT l.id, l.title, l.description, l.price, 
+	            l.city, l.created_at, l.user_id, i.id AS image_id, i.object_key, i.position
+				FROM listings l
+				LEFT JOIN images i ON i.listing_id = l.id
+				WHERE l.id IN (SELECT id FROM listings l2 WHERE l2.status = 'ready' 
+				ORDER BY l2.created_at DESC, l2.id DESC LIMIT $1)
+				ORDER BY l.created_at DESC, l.id DESC, i.position`
+
+const queryWithCursor = `SELECT l.id, l.title, l.description, l.price, 
+	            l.city, l.created_at, l.user_id, i.id AS image_id, i.object_key, i.position
+				FROM listings l
+				LEFT JOIN images i ON i.listing_id = l.id
+				WHERE l.id IN (SELECT id FROM listings l2 WHERE l2.status = 'ready' 
+				AND (l2.created_at,l2.id) < ($1, $2)  ORDER BY l2.created_at DESC, l2.id DESC LIMIT $3)
+				ORDER BY l.created_at DESC, l.id DESC, i.position`
 
 type listing struct {
 	ID          string    `json:"id"`
@@ -47,15 +71,23 @@ func NewListingHandler(db *sql.DB, logger *slog.Logger, storage *storage.Client)
 func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	lh.db.QueryContext(ctx, `SELECT pg_sleep(10) FROM listings LIMIT 1`)
+	// lh.db.QueryContext(ctx, `SELECT pg_sleep(10) FROM listings LIMIT 1`)
 
-	rows, err := lh.db.QueryContext(ctx,
-		`SELECT l.id, l.title, l.description, l.price, 
-	            l.city, l.created_at, l.user_id, i.id AS image_id, i.object_key, i.position
-				FROM listings l
-				LEFT JOIN images i ON i.listing_id = l.id
-				WHERE l.id IN (SELECT id FROM listings ORDER BY created_at DESC LIMIT 100)
-				ORDER BY created_at DESC, i.position`)
+	limit, err := parseListingLimit(r.URL.Query().Get("limit"))
+	if err != nil {
+		lh.logger.Error("parseListingLimit: failed", "err", err)
+		httpx.ValidationError(w, err.Error(), http.StatusBadRequest, httpx.CodeValidationFailed, "limit")
+		return
+	}
+
+	after := r.URL.Query().Get("after")
+
+	rows, err := lh.queryListings(ctx, after, limit)
+
+	if errors.Is(err, errInvalidCursor) {
+		httpx.ValidationError(w, "invalid cursor", http.StatusBadRequest, httpx.CodeValidationFailed, "after")
+		return
+	}
 
 	if err != nil {
 		lh.logger.Error("listing query error", "err", err)
@@ -72,10 +104,53 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	out := ListListingsResponse{Data: listings}
+	if len(listings) > 0 {
+
+		lastRow := listings[len(listings)-1]
+		id, err := uuid.Parse(lastRow.ID)
+		if err != nil {
+			lh.logger.Error("bad listings id from db", "listing_id", lastRow.ID, "err", err)
+			httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+			return
+		}
+
+		cursor, err := encodeCursor(listingCursor{
+			ID:        id,
+			CreatedAt: lastRow.CreatedAt,
+			Version:   cursorVersion,
+		})
+
+		if err != nil {
+			lh.logger.Error("encode cursor failed", "err", err)
+			httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+			return
+		}
+
+		out = ListListingsResponse{
+			Data:       listings,
+			NextCursor: &cursor,
+		}
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(listings)
 
+	_ = json.NewEncoder(w).Encode(out)
+
+}
+
+func (lh ListingHandler) queryListings(ctx context.Context, after string, limit int) (*sql.Rows, error) {
+	if after == "" {
+		return lh.db.QueryContext(ctx, queryWithoutCursor, limit)
+	}
+
+	cursor, err := decodeCursor(after)
+	if err != nil {
+		return nil, err
+	}
+
+	return lh.db.QueryContext(ctx, queryWithCursor, cursor.CreatedAt, cursor.ID, limit)
 }
 
 func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -292,4 +367,20 @@ func (lh ListingHandler) toImageResponse(imgRows []ImageRow) []ImageResponse {
 		})
 	}
 	return out
+}
+
+func parseListingLimit(raw string) (int, error) {
+	if raw == "" {
+		return defaultListingLimit, nil
+	}
+
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, fmt.Errorf("limit must be the valid intiger")
+	}
+
+	if n < 1 && n > MaxListingLimit {
+		return 0, fmt.Errorf("limit must be between 1 and 100")
+	}
+	return n, nil
 }

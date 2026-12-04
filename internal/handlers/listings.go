@@ -145,15 +145,7 @@ func (lh ListingHandler) queryListings(ctx context.Context, filters listingsFilt
 		}
 		cur = &cursor
 	}
-
 	query, args := buildListingsQuery(filters, cur, limit)
-
-	fmt.Println("=============================================")
-    fmt.Printf("SQL QUERY:\n%s\n", query)
-    fmt.Printf("SQL ARGS: %#v\n", args)
-    fmt.Println("=============================================")
-
-
 	return lh.db.QueryContext(ctx, query, args...)
 }
 
@@ -329,7 +321,7 @@ func (lh ListingHandler) collapse(rows *sql.Rows) ([]GetListingResponse, error) 
 		var position sql.NullInt16
 
 		if err := rows.Scan(&l.ID, &l.Title, &l.Description,
-			&l.Price, &l.City, &l.CreatedAt, &l.UserID,
+			&l.Price, &l.City,&l.Status, &l.CreatedAt, &l.UserID,
 			&imgID, &objKey, &position); err != nil {
 			lh.logger.Error("rows scan error", "err", err)
 			return nil, err

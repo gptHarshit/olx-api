@@ -24,19 +24,19 @@ type listingsFilters struct {
 
 func parseListingsFilters(params url.Values) (listingsFilters, error) {
 	var f listingsFilters
-	rawStatus := strings.TrimSpace(params.Get("status"))
-	if rawStatus == "" {
-		rawStatus = defaultListingsStatus
-	}
+	// rawStatus := strings.TrimSpace(params.Get("status"))
+	// if rawStatus == "" {
+	// 	rawStatus = defaultListingsStatus
+	// }
 
-	status, ok := canonicalListingStatus(rawStatus)
-	if !ok {
-		return listingsFilters{}, &ValidationError{
-			Field: "status",
-			Msg:   fmt.Sprintf("must be one of these %s,%s,%s", statusRejected, statusReady, statusProcessing),
-		}
-	}
-	f.Status = status
+	// status, ok := canonicalListingStatus(rawStatus)
+	// if !ok {
+	// 	return listingsFilters{}, &ValidationError{
+	// 		Field: "status",
+	// 		Msg:   fmt.Sprintf("must be one of these %s,%s,%s", statusRejected, statusReady, statusProcessing),
+	// 	}
+	// }
+	f.Status = defaultListingsStatus
 
 	rawCity := strings.TrimSpace(params.Get("city"))
 	if len(rawCity) > MaxcityLength {
@@ -81,18 +81,18 @@ func parsePrice(rawPrice, field string) (*int64, error) {
 	return &n, nil
 }
 
-func canonicalListingStatus(rawStatus string) (string, bool) {
-	switch rawStatus {
-	case statusReady:
-		return statusReady, true
-	case statusProcessing:
-		return statusProcessing, true
-	case statusRejected:
-		return statusRejected, true
-	default:
-		return "", false
-	}
-}
+// func canonicalListingStatus(rawStatus string) (string, bool) {
+// 	switch rawStatus {
+// 	case statusReady:
+// 		return statusReady, true
+// 	case statusProcessing:
+// 		return statusProcessing, true
+// 	case statusRejected:
+// 		return statusRejected, true
+// 	default:
+// 		return "", false
+// 	}
+// }
 
 // l2.status = 'ready'
 // AND l2.city = $1

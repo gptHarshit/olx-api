@@ -22,22 +22,6 @@ const (
 	MaxListingLimit     = 100
 )
 
-const queryWithoutCursor = `SELECT l.id, l.title, l.description, l.price, 
-	            l.city, l.created_at, l.user_id, i.id AS image_id, i.object_key, i.position
-				FROM listings l
-				LEFT JOIN images i ON i.listing_id = l.id
-				WHERE l.id IN (SELECT id FROM listings l2 WHERE l2.status = 'ready' 
-				ORDER BY l2.created_at DESC, l2.id DESC LIMIT $1)
-				ORDER BY l.created_at DESC, l.id DESC, i.position`
-
-const queryWithCursor = `SELECT l.id, l.title, l.description, l.price, 
-	            l.city, l.created_at, l.user_id, i.id AS image_id, i.object_key, i.position
-				FROM listings l
-				LEFT JOIN images i ON i.listing_id = l.id
-				WHERE l.id IN (SELECT id FROM listings l2 WHERE l2.status = 'ready' 
-				AND (l2.created_at,l2.id) < ($1, $2)  ORDER BY l2.created_at DESC, l2.id DESC LIMIT $3)
-				ORDER BY l.created_at DESC, l.id DESC, i.position`
-
 type listing struct {
 	ID          string    `json:"id"`
 	Title       string    `json:"title"`
@@ -73,6 +57,18 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 
 	// lh.db.QueryContext(ctx, `SELECT pg_sleep(10) FROM listings LIMIT 1`)
 
+	filters, err := parseListingsFilters(r.URL.Query())
+	if err != nil {
+		var verr *ValidationError
+		if errors.As(err, &verr) {
+			lh.logger.Error("parseListingsFilters: failed", "err", err)
+			httpx.ValidationError(w, err.Error(), http.StatusBadRequest, httpx.CodeValidationFailed, verr.Field)
+			return
+		}
+		httpx.ValidationError(w, err.Error(), http.StatusBadRequest, httpx.CodeValidationFailed, "")
+		return
+	}
+
 	limit, err := parseListingLimit(r.URL.Query().Get("limit"))
 	if err != nil {
 		lh.logger.Error("parseListingLimit: failed", "err", err)
@@ -81,9 +77,7 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	after := r.URL.Query().Get("after")
-
-	rows, err := lh.queryListings(ctx, after, limit+1)
-
+	rows, err := lh.queryListings(ctx, filters, after, limit+1)
 	if errors.Is(err, errInvalidCursor) {
 		httpx.ValidationError(w, "invalid cursor", http.StatusBadRequest, httpx.CodeValidationFailed, "after")
 		return
@@ -140,17 +134,27 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 
 }
 
-func (lh ListingHandler) queryListings(ctx context.Context, after string, limit int) (*sql.Rows, error) {
-	if after == "" {
-		return lh.db.QueryContext(ctx, queryWithoutCursor, limit)
+func (lh ListingHandler) queryListings(ctx context.Context, filters listingsFilters, after string, limit int) (*sql.Rows, error) {
+
+	var cur *listingCursor
+
+	if after != "" {
+		cursor, err := decodeCursor(after)
+		if err != nil {
+			return nil, err
+		}
+		cur = &cursor
 	}
 
-	cursor, err := decodeCursor(after)
-	if err != nil {
-		return nil, err
-	}
+	query, args := buildListingsQuery(filters, cur, limit)
 
-	return lh.db.QueryContext(ctx, queryWithCursor, cursor.CreatedAt, cursor.ID, limit)
+	fmt.Println("=============================================")
+    fmt.Printf("SQL QUERY:\n%s\n", query)
+    fmt.Printf("SQL ARGS: %#v\n", args)
+    fmt.Println("=============================================")
+
+
+	return lh.db.QueryContext(ctx, query, args...)
 }
 
 func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -379,7 +383,7 @@ func parseListingLimit(raw string) (int, error) {
 		return 0, fmt.Errorf("limit must be the valid intiger")
 	}
 
-	if n < 1 && n > MaxListingLimit {
+	if n < 1 || n > MaxListingLimit {
 		return 0, fmt.Errorf("limit must be between 1 and 100")
 	}
 	return n, nil

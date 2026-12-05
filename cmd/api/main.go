@@ -77,6 +77,7 @@ func main() {
 	globalLimiter := middleware.Ratelimit(logger, rate.Every(time.Second), 100)
 	signinLimiter := middleware.Ratelimit(logger, rate.Every(time.Second*12), 5)
 	signupLimiter := middleware.Ratelimit(logger, rate.Every(time.Minute), 3)
+	writeLimiter := middleware.Ratelimit(logger, rate.Every(5*time.Second), 12)
 
 	requireAuth := middleware.RequireAuth(logger, cfg.JwtKey)
 
@@ -84,6 +85,7 @@ func main() {
 	mux.HandleFunc("GET /listings", lh.List)
 	mux.Handle("DELETE /listings/{id}", requireAuth(http.HandlerFunc(lh.Delete)))
 	mux.Handle("POST /listings", requireAuth(http.HandlerFunc(lh.Create)))
+	mux.Handle("PUT /listings/{id}", requireAuth(writeLimiter(http.HandlerFunc(lh.Update))))
 	mux.Handle("POST /signup", signupLimiter(http.HandlerFunc(ah.Signup)))
 	mux.Handle("POST /signin", signinLimiter(http.HandlerFunc(ah.Signin)))
 	mux.Handle("GET /me", requireAuth(http.HandlerFunc(ah.UserData)))

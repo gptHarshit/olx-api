@@ -149,6 +149,66 @@ func (lh ListingHandler) queryListings(ctx context.Context, filters listingsFilt
 	return lh.db.QueryContext(ctx, query, args...)
 }
 
+func (lh ListingHandler) Update(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	requestId := middleware.RequestIDFromContext(ctx)
+	id := r.PathValue("id")
+
+	listingId, err := uuid.Parse(id)
+	if err != nil {
+		lh.logger.Error("invalid listing id", "err", err, "request_id", requestId)
+		httpx.Error(w, "invalid listing id", http.StatusBadRequest, httpx.CodeValidationFailed)
+		return
+	}
+
+	userID, ok := middleware.UserIDFromContext(ctx)
+	if !ok {
+		lh.logger.Error("no userid found in context", "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	var req UpdateListingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		lh.logger.Error("listing update decode error", "err", err, "request_id", requestId, "user_id", userID)
+		httpx.Error(w, "invalid body", http.StatusBadRequest, httpx.CodeMalformedJSON)
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		var verr *ValidationError
+		errors.As(err, &verr)
+		httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeMalformedJSON, verr.Field)
+		return
+	}
+
+	row := lh.db.QueryRowContext(ctx,
+		`UPDATE listings SET title=$1,description=$2,price=$3,city=$4
+		WHERE id = $5 AND user_id = $6 
+		RETURNING id,title,description,price,city,status,created_at,user_id`,
+		req.Title, req.Description, req.Price, req.City, listingId, userID)
+
+	var out UpdateListingResponse
+	err = row.Scan(&out.ID, &out.Title, &out.Description,
+		&out.Price, &out.City, &out.Status, &out.CreatedAt, &out.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		httpx.Error(w, "listing not found", http.StatusInternalServerError, httpx.CodeNotFound)
+		return
+	}
+	if err != nil {
+		lh.logger.Error("failed to scan updated listing", "err", err, "request_id", requestId, "listing_id", listingId, "user_id", userID)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	lh.logger.Info("listing updated successfully", "listing_id", listingId, "user_id", userID)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(out)
+
+}
+
 func (lh ListingHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	ctx := r.Context()
@@ -321,7 +381,7 @@ func (lh ListingHandler) collapse(rows *sql.Rows) ([]GetListingResponse, error) 
 		var position sql.NullInt16
 
 		if err := rows.Scan(&l.ID, &l.Title, &l.Description,
-			&l.Price, &l.City,&l.Status, &l.CreatedAt, &l.UserID,
+			&l.Price, &l.City, &l.Status, &l.CreatedAt, &l.UserID,
 			&imgID, &objKey, &position); err != nil {
 			lh.logger.Error("rows scan error", "err", err)
 			return nil, err

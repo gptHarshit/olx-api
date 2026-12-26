@@ -84,6 +84,7 @@ func main() {
 	mux.HandleFunc("GET /healthz", handlers.Health)
 	mux.HandleFunc("GET /listings", lh.List)
 	mux.Handle("DELETE /listings/{id}", requireAuth(http.HandlerFunc(lh.Delete)))
+	mux.HandleFunc("GET /listings/{id}", lh.GetListingById)
 	mux.Handle("POST /listings", requireAuth(http.HandlerFunc(lh.Create)))
 	mux.Handle("PUT /listings/{id}", requireAuth(writeLimiter(http.HandlerFunc(lh.Update))))
 	mux.Handle("POST /signup", signupLimiter(http.HandlerFunc(ah.Signup)))

@@ -24,18 +24,6 @@ type listingsFilters struct {
 
 func parseListingsFilters(params url.Values) (listingsFilters, error) {
 	var f listingsFilters
-	// rawStatus := strings.TrimSpace(params.Get("status"))
-	// if rawStatus == "" {
-	// 	rawStatus = defaultListingsStatus
-	// }
-
-	// status, ok := canonicalListingStatus(rawStatus)
-	// if !ok {
-	// 	return listingsFilters{}, &ValidationError{
-	// 		Field: "status",
-	// 		Msg:   fmt.Sprintf("must be one of these %s,%s,%s", statusRejected, statusReady, statusProcessing),
-	// 	}
-	// }
 	f.Status = defaultListingsStatus
 
 	rawCity := strings.TrimSpace(params.Get("city"))
@@ -137,9 +125,6 @@ func buildListingsQuery(filter listingsFilters, cur *listingCursor, limit int) (
 	}
 
 	args = append(args, limit)
-	return fmt.Sprintf(queryTemplate, strings.Join(where, " AND "), len(args)), args
-
-	query := fmt.Sprintf(queryTemplate, strings.Join(where, "\n\t\t AND "), len(args))
-
+	query := fmt.Sprintf(queryTemplate, strings.Join(where, " AND "), len(args))
 	return query, args
 }

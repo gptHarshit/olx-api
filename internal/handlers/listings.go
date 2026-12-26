@@ -440,3 +440,55 @@ func parseListingLimit(raw string) (int, error) {
 	}
 	return n, nil
 }
+
+func (lh ListingHandler) GetListingById(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+	requestId := middleware.RequestIDFromContext(ctx)
+	log := lh.logger.With("request_id", requestId)
+	raw_id := r.PathValue("id")
+	listing_id, err := uuid.Parse(raw_id)
+	if err != nil {
+		log.Error("Invalid listing id", "err", err, "listing_id", raw_id)
+		httpx.Error(w, "invalid listing id", http.StatusBadRequest, httpx.CodeInvalidID)
+		return
+	}
+
+	rows, err := lh.db.QueryContext(ctx,
+		`SELECT l.id,l.title, l.description,
+					l.price,l.city,l.status,l.created_at, 
+					l.user_id, i.id as image_id, i.object_key, i.position  
+					FROM listings l LEFT JOIN images i 
+					ON i.listing_id = l.id  
+					WHERE l.id = $1
+					AND l.status=$2
+					ORDER BY i.position`, listing_id, "ready")
+
+	if err != nil {
+		log.Error("db.QueryContext:single sisting", "err", err)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	defer rows.Close()
+
+	listingSlice, err := lh.collapse(rows)
+	if err != nil {
+		log.Error("collapse listings failed", "err", err)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+
+	if len(listingSlice) == 0 {
+		httpx.Error(w, "listing not found", http.StatusNotFound, httpx.CodeNotFound)
+		return
+	}
+
+	listing := listingSlice[0]
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+
+	_ = json.NewEncoder(w).Encode(listing)
+
+}

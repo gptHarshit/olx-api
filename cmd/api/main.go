@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
 	"github.com/gptHarshit/olx-api/internal/config"
 	"github.com/gptHarshit/olx-api/internal/db"
 	"github.com/gptHarshit/olx-api/internal/handlers"
@@ -77,8 +76,8 @@ func main() {
 	globalLimiter := middleware.Ratelimit(logger, rate.Every(time.Second), 100)
 	signinLimiter := middleware.Ratelimit(logger, rate.Every(time.Second*12), 5)
 	signupLimiter := middleware.Ratelimit(logger, rate.Every(time.Minute), 3)
+	contactLimiter := middleware.Ratelimit(logger, rate.Every(10*time.Second), 8)
 	writeLimiter := middleware.Ratelimit(logger, rate.Every(5*time.Second), 12)
-
 	requireAuth := middleware.RequireAuth(logger, cfg.JwtKey)
 
 	mux.HandleFunc("GET /healthz", handlers.Health)
@@ -91,6 +90,7 @@ func main() {
 	mux.Handle("POST /signin", signinLimiter(http.HandlerFunc(ah.Signin)))
 	mux.Handle("GET /me", requireAuth(http.HandlerFunc(ah.UserData)))
 	mux.Handle("POST /uploads/presign", requireAuth(http.HandlerFunc(uh.Presign)))
+	mux.Handle("GET /listings/{id}/contact", requireAuth(contactLimiter(http.HandlerFunc(lh.ContactSeller))))
 
 	handler := globalLimiter(middleware.RequestID(mux))
 
@@ -121,7 +121,6 @@ func main() {
 		logger.Error("server shutdown failed", "err", err)
 	}
 
-	/// wait for worker
 	select {
 	case <-wrk.Done():
 	case <-time.After(workerShutdownTimeout):

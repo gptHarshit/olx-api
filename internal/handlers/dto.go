@@ -8,6 +8,12 @@ import (
 	"github.com/google/uuid"
 )
 
+type ContactSellerResponse struct {
+	ID    string `json:"listing_id"`
+	Phone string `json:"phone"`
+	Name  string `json:"seller_name"`
+}
+
 type CreateListingRequest struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description"`

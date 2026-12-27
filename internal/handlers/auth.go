@@ -49,13 +49,21 @@ func (ah *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		ah.logger.Error("user create decode error", "err", err, "request_id", requestId)
 		httpx.Error(w, "Invalid request", http.StatusBadRequest, httpx.CodeMalformedJSON)
+		return
 	}
 	ah.logger.Info(
 		"signup request received",
 		"password_length", len(req.Password),
 	)
-	if err := req.Validate(); err != nil {
+
+	err := req.Validate()
+	if err != nil {
+		var verr *ValidationError
 		ah.logger.Error("user create validation error", "err", err, "request_id", requestId)
+		if errors.As(err, &verr) {
+			httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeValidationFailed, verr.Field)
+			return
+		}
 		httpx.Error(w, err.Error(), http.StatusBadRequest, httpx.CodeMalformedJSON)
 		return
 	}
@@ -67,7 +75,7 @@ func (ah *AuthHandler) Signup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	row := ah.db.QueryRowContext(ctx, `INSERT INTO users (name, email, password) VALUES ($1, $2, $3) RETURNING id, created_at`, req.Name, req.Email, hash)
+	row := ah.db.QueryRowContext(ctx, `INSERT INTO users (name, email, password,phone) VALUES ($1, $2, $3, $4) RETURNING id, created_at`, req.Name, req.Email, hash, req.Phone)
 	var u user
 	if err := row.Scan(&u.ID, &u.CreatedAt); err != nil {
 		var pgErr *pgconn.PgError

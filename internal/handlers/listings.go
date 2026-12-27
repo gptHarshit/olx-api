@@ -492,3 +492,42 @@ func (lh ListingHandler) GetListingById(w http.ResponseWriter, r *http.Request) 
 	_ = json.NewEncoder(w).Encode(listing)
 
 }
+
+func (lh ListingHandler) ContactSeller(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	requestId := middleware.RequestIDFromContext(ctx)
+	log := lh.logger.With("request_id", requestId)
+	rawId := r.PathValue("id")
+	listingID, err := uuid.Parse(rawId)
+	if err != nil {
+		log.Error("Invalid listing id", "err", err, "listing_id", rawId)
+		httpx.Error(w, "invalid listing id", http.StatusBadRequest, httpx.CodeInvalidID)
+		return
+	}
+
+	rows := lh.db.QueryRowContext(ctx,
+		`SELECT l.id, u.name, u.phone FROM users u JOIN listings l ON u.id = l.user_id WHERE l.id = $1 AND status = 'ready'`, listingID)
+	var c ContactSellerResponse
+	var phone sql.NullString
+	if err := rows.Scan(&c.ID, &c.Name, &phone); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			httpx.Error(w, "listing not found", http.StatusNotFound, httpx.CodeNotFound)
+			return
+		}
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
+		return
+	}
+	if !phone.Valid {
+		httpx.Error(w, "seller has not shared the contact number", http.StatusNotFound, httpx.CodeNotFound)
+		return
+	}
+	c.Phone = phone.String
+
+	log.Info("seller contact viewed", "listing_id", listingID)
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store") // browser/proxy phone number save na kare
+	w.WriteHeader(http.StatusOK)
+
+	_ = json.NewEncoder(w).Encode(c)
+}

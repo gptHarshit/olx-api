@@ -70,7 +70,7 @@ func main() {
 	lh := handlers.NewListingHandler(db, logger, store)
 	ah := handlers.NewAuthHandler(db, logger, cfg)
 	uh := handlers.NewUploadHandler(logger, store)
-	ch := handlers.NewCategpryHandler(db, logger)
+	ch := handlers.NewCategoryHandler(db, logger)
 
 	// rate.Every(time.Second*12) := 1 token will be filled in every 12 second
 	// 60 sec / request per minutes
@@ -96,6 +96,9 @@ func main() {
 	mux.Handle("GET /listings/{id}/contact", requireAuth(contactLimiter(http.HandlerFunc(lh.ContactSeller))))
 	mux.Handle("POST /categories", requireAuth(requireAdmin(http.HandlerFunc(ch.Add))))
 	mux.HandleFunc("GET /categories", ch.Get)
+	mux.HandleFunc("GET /categories/{id}", ch.GetById)    
+	mux.Handle("PUT /categories/{id}", requireAuth(requireAdmin(http.HandlerFunc(ch.Update))))
+	mux.Handle("DELETE /categories/{id}", requireAuth(requireAdmin(http.HandlerFunc(ch.Delete))))
 
 	handler := globalLimiter(middleware.RequestID(mux))
 

@@ -19,6 +19,7 @@ type CreateListingRequest struct {
 	Description string   `json:"description"`
 	Price       int64    `json:"price"`
 	City        string   `json:"city"`
+	CategoryID  string   `json:"category_id"`
 	ImageKeys   []string `json:"image_keys"`
 }
 
@@ -32,6 +33,11 @@ type ListListingsResponse struct {
 	Data       []GetListingResponse `json:"data"`
 	NextCursor *string              `json:"next_cursor"`
 }
+type Category struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+}
 
 type GetListingResponse struct {
 	ID          string          `json:"id"`
@@ -41,6 +47,7 @@ type GetListingResponse struct {
 	City        string          `json:"city"`
 	Status      string          `json:"status"`
 	UserID      uuid.UUID       `json:"user_id"`
+	Category    Category        `json:"category"`
 	Images      []ImageResponse `json:"images"`
 	CreatedAt   time.Time       `json:"created_at"`
 }
@@ -84,7 +91,20 @@ func (req UpdateListingRequest) Validate() error {
 }
 
 func (req CreateListingRequest) Validate() error {
-	return validateListingFields(req.Title, req.Description, req.City, req.Price)
+
+	if err := validateListingFields(req.Title, req.Description, req.City, req.Price); err != nil {
+		return err
+	}
+
+	if req.CategoryID == "" {
+		return &ValidationError{Field: "category_id", Msg: "must not be empty"}
+	}
+
+	if _, err := uuid.Parse(req.CategoryID); err != nil {
+		return &ValidationError{Field: "category_id", Msg: "not a valid Id"}
+	}
+
+	return nil
 }
 
 func validateListingFields(title, description, city string, price int64) error {

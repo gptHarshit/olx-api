@@ -89,8 +89,9 @@ func parsePrice(rawPrice, field string) (*int64, error) {
 // AND (l2.created_at,l2.id) < ($1, $2)
 
 const queryTemplate = `SELECT l.id, l.title, l.description, l.price, 
-	    l.city,  l.status, l.created_at, l.user_id, i.id AS image_id, i.object_key, i.position
+	    l.city,  l.status, l.created_at, l.user_id,c.id,c.name,c.slug,  i.id AS image_id, i.object_key, i.position
 		FROM listings l
+		JOIN categories c ON l.category_id = c.id
 		LEFT JOIN images i ON i.listing_id = l.id
 		WHERE l.id IN 
 		(

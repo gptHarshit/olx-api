@@ -15,6 +15,7 @@ import (
 	"github.com/gptHarshit/olx-api/internal/jobs"
 	"github.com/gptHarshit/olx-api/internal/middleware"
 	"github.com/gptHarshit/olx-api/internal/storage"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -179,7 +180,7 @@ func (lh ListingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err := req.Validate(); err != nil {
 		var verr *ValidationError
 		errors.As(err, &verr)
-		httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeMalformedJSON, verr.Field)
+		httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeValidationFailed, verr.Field)
 		return
 	}
 
@@ -193,7 +194,7 @@ func (lh ListingHandler) Update(w http.ResponseWriter, r *http.Request) {
 	err = row.Scan(&out.ID, &out.Title, &out.Description,
 		&out.Price, &out.City, &out.Status, &out.CreatedAt, &out.UserID)
 	if errors.Is(err, sql.ErrNoRows) {
-		httpx.Error(w, "listing not found", http.StatusInternalServerError, httpx.CodeNotFound)
+		httpx.Error(w, "listing not found", http.StatusNotFound, httpx.CodeNotFound)
 		return
 	}
 	if err != nil {
@@ -248,7 +249,7 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if err := req.Validate(); err != nil {
 		var verr *ValidationError
 		errors.As(err, &verr)
-		httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeMalformedJSON, verr.Field)
+		httpx.ValidationError(w, err.Error(), http.StatusUnprocessableEntity, httpx.CodeValidationFailed, verr.Field)
 		return
 	}
 
@@ -313,13 +314,18 @@ func (lh ListingHandler) Create(w http.ResponseWriter, r *http.Request) {
 		_ = tx.Rollback()
 	}()
 
-	row := tx.QueryRowContext(ctx, `INSERT INTO listings (id, user_id, title, description, price, city) 
-	VALUES ($1, $2, $3, $4, $5, $6) 
-	RETURNING id,title,status, created_at`,
-		listingID, userID, req.Title, req.Description, req.Price, req.City)
+	row := tx.QueryRowContext(ctx, `INSERT INTO listings (id, user_id, title, description, price, city,category_id) 
+	VALUES ($1, $2, $3, $4, $5, $6, $7) 
+	RETURNING id,title,status,created_at`,
+		listingID, userID, req.Title, req.Description, req.Price, req.City, req.CategoryID)
 
 	var out CreateListingResponse
 	if err := row.Scan(&out.ID, &out.Title, &out.Status, &out.CreatedAt); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
+			httpx.ValidationError(w, "category does not exist", http.StatusUnprocessableEntity, httpx.CodeValidationFailed, "category_id")
+			return
+		}
 		lh.logger.Error("listing create insert error", "err", err, "request_id", requestId)
 		httpx.Error(w, "internal error", http.StatusInternalServerError, httpx.CodeInternalError)
 		return
@@ -382,6 +388,7 @@ func (lh ListingHandler) collapse(rows *sql.Rows) ([]GetListingResponse, error) 
 
 		if err := rows.Scan(&l.ID, &l.Title, &l.Description,
 			&l.Price, &l.City, &l.Status, &l.CreatedAt, &l.UserID,
+			&l.Category.ID, &l.Category.Name, &l.Category.Slug,
 			&imgID, &objKey, &position); err != nil {
 			lh.logger.Error("rows scan error", "err", err)
 			return nil, err
@@ -391,13 +398,13 @@ func (lh ListingHandler) collapse(rows *sql.Rows) ([]GetListingResponse, error) 
 			seen[l.ID] = struct{}{}
 			listings = append(listings, l)
 		}
-
 		if imgID.Valid && objKey.Valid && position.Valid {
 			row := ImageRow{
 				ID:        imgID.UUID,
 				ObjectKey: objKey.String,
 				Position:  position.Int16,
 			}
+
 			images[l.ID] = append(images[l.ID], row)
 		}
 	}
@@ -442,7 +449,6 @@ func parseListingLimit(raw string) (int, error) {
 }
 
 func (lh ListingHandler) GetListingById(w http.ResponseWriter, r *http.Request) {
-
 	ctx := r.Context()
 	requestId := middleware.RequestIDFromContext(ctx)
 	log := lh.logger.With("request_id", requestId)
@@ -457,8 +463,11 @@ func (lh ListingHandler) GetListingById(w http.ResponseWriter, r *http.Request) 
 	rows, err := lh.db.QueryContext(ctx,
 		`SELECT l.id,l.title, l.description,
 					l.price,l.city,l.status,l.created_at, 
-					l.user_id, i.id as image_id, i.object_key, i.position  
-					FROM listings l LEFT JOIN images i 
+					l.user_id, c.id as category_id,c.name, c.slug , i.id as image_id, i.object_key, i.position  
+					FROM listings l
+					JOIN categories c
+					ON l.category_id = c.id
+					LEFT JOIN images i 
 					ON i.listing_id = l.id  
 					WHERE l.id = $1
 					AND l.status=$2

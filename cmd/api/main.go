@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
 	"github.com/gptHarshit/olx-api/internal/config"
 	"github.com/gptHarshit/olx-api/internal/db"
 	"github.com/gptHarshit/olx-api/internal/handlers"
@@ -69,6 +70,7 @@ func main() {
 	lh := handlers.NewListingHandler(db, logger, store)
 	ah := handlers.NewAuthHandler(db, logger, cfg)
 	uh := handlers.NewUploadHandler(logger, store)
+	ch := handlers.NewCategpryHandler(db, logger)
 
 	// rate.Every(time.Second*12) := 1 token will be filled in every 12 second
 	// 60 sec / request per minutes
@@ -79,6 +81,7 @@ func main() {
 	contactLimiter := middleware.Ratelimit(logger, rate.Every(10*time.Second), 8)
 	writeLimiter := middleware.Ratelimit(logger, rate.Every(5*time.Second), 12)
 	requireAuth := middleware.RequireAuth(logger, cfg.JwtKey)
+	requireAdmin := middleware.RequireAdmin(logger, db)
 
 	mux.HandleFunc("GET /healthz", handlers.Health)
 	mux.HandleFunc("GET /listings", lh.List)
@@ -91,6 +94,8 @@ func main() {
 	mux.Handle("GET /me", requireAuth(http.HandlerFunc(ah.UserData)))
 	mux.Handle("POST /uploads/presign", requireAuth(http.HandlerFunc(uh.Presign)))
 	mux.Handle("GET /listings/{id}/contact", requireAuth(contactLimiter(http.HandlerFunc(lh.ContactSeller))))
+	mux.Handle("POST /categories", requireAuth(requireAdmin(http.HandlerFunc(ch.Add))))
+	mux.HandleFunc("GET /categories", ch.Get)
 
 	handler := globalLimiter(middleware.RequestID(mux))
 

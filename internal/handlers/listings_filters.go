@@ -20,6 +20,7 @@ type listingsFilters struct {
 	City     string
 	MinPrice *int64
 	MaxPrice *int64
+	Category string
 }
 
 func parseListingsFilters(params url.Values) (listingsFilters, error) {
@@ -35,6 +36,24 @@ func parseListingsFilters(params url.Values) (listingsFilters, error) {
 	}
 	f.City = rawCity
 
+	rawCategory := strings.TrimSpace(params.Get("category"))
+	err := validateSlug(rawCategory, "category")
+	if err != nil {
+		return listingsFilters{}, &ValidationError{
+			Field: "category",
+			Msg:   "must be a valid slug",
+		}
+	}
+
+
+	if len(rawCategory) > MaxcityLength {
+		return listingsFilters{}, &ValidationError{
+			Field: "category",
+			Msg:   fmt.Sprintf("must be less than %d characters", MaxcityLength),
+		}
+	}
+	f.Category = rawCategory
+
 	minPrice, err := parsePrice(params.Get("min_price"), "min_price")
 	if err != nil {
 		return listingsFilters{}, err
@@ -44,6 +63,7 @@ func parseListingsFilters(params url.Values) (listingsFilters, error) {
 	if err != nil {
 		return listingsFilters{}, err
 	}
+
 	f.MinPrice = minPrice
 	f.MaxPrice = maxPrice
 	return f, nil
@@ -108,6 +128,12 @@ func buildListingsQuery(filter listingsFilters, cur *listingCursor, limit int) (
 	if filter.City != "" {
 		args = append(args, strings.ToLower(filter.City))
 		where = append(where, fmt.Sprintf("Lower(l2.city) = $%d", len(args))) //"city = $%1"
+	}
+
+	if filter.Category != "" {
+		args = append(args, filter.Category)
+		where = append(where, fmt.Sprintf(
+			"l2.category_id = (SELECT id FROM categories WHERE slug = $%d)", len(args)))
 	}
 
 	if filter.MinPrice != nil {

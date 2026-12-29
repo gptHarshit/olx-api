@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS listings_category_pagination_index;

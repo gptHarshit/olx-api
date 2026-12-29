@@ -47,6 +47,8 @@ func (ch *CategoryHandler) Add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	
+
 	row := ch.db.QueryRowContext(ctx,
 		`INSERT INTO categories (name, slug) VALUES ($1,$2) RETURNING Id,name,slug,created_at`, req.Name, req.Slug)
 

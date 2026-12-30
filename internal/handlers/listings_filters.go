@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 const (
@@ -21,6 +23,7 @@ type listingsFilters struct {
 	MinPrice *int64
 	MaxPrice *int64
 	Category string
+	UserID   *uuid.UUID
 }
 
 func parseListingsFilters(params url.Values) (listingsFilters, error) {
@@ -44,7 +47,6 @@ func parseListingsFilters(params url.Values) (listingsFilters, error) {
 			Msg:   "must be a valid slug",
 		}
 	}
-
 
 	if len(rawCategory) > MaxcityLength {
 		return listingsFilters{}, &ValidationError{
@@ -89,18 +91,18 @@ func parsePrice(rawPrice, field string) (*int64, error) {
 	return &n, nil
 }
 
-// func canonicalListingStatus(rawStatus string) (string, bool) {
-// 	switch rawStatus {
-// 	case statusReady:
-// 		return statusReady, true
-// 	case statusProcessing:
-// 		return statusProcessing, true
-// 	case statusRejected:
-// 		return statusRejected, true
-// 	default:
-// 		return "", false
-// 	}
-// }
+func canonicalListingStatus(rawStatus string) (string, bool) {
+	switch rawStatus {
+	case statusReady:
+		return statusReady, true
+	case statusProcessing:
+		return statusProcessing, true
+	case statusRejected:
+		return statusRejected, true
+	default:
+		return "", false
+	}
+}
 
 // l2.status = 'ready'
 // AND l2.city = $1
@@ -123,8 +125,13 @@ const queryTemplate = `SELECT l.id, l.title, l.description, l.price,
 		ORDER BY l.created_at DESC, l.id DESC, i.position`
 
 func buildListingsQuery(filter listingsFilters, cur *listingCursor, limit int) (string, []any) {
-	where := []string{fmt.Sprintf("l2.status = '%s'", filter.Status)}
+	where := []string{}
 	args := []any{}
+
+	if filter.Status != "" {
+		where = append(where, fmt.Sprintf("l2.status = '%s'", filter.Status))
+	}
+
 	if filter.City != "" {
 		args = append(args, strings.ToLower(filter.City))
 		where = append(where, fmt.Sprintf("Lower(l2.city) = $%d", len(args))) //"city = $%1"
@@ -134,6 +141,12 @@ func buildListingsQuery(filter listingsFilters, cur *listingCursor, limit int) (
 		args = append(args, filter.Category)
 		where = append(where, fmt.Sprintf(
 			"l2.category_id = (SELECT id FROM categories WHERE slug = $%d)", len(args)))
+	}
+
+	// if string(*filter.UserID[:]) != nil {
+	if filter.UserID != nil {
+		args = append(args, *filter.UserID)
+		where = append(where, fmt.Sprintf("l2.user_id = $%d", len(args)))
 	}
 
 	if filter.MinPrice != nil {

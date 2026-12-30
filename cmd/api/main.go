@@ -96,9 +96,11 @@ func main() {
 	mux.Handle("GET /listings/{id}/contact", requireAuth(contactLimiter(http.HandlerFunc(lh.ContactSeller))))
 	mux.Handle("POST /categories", requireAuth(requireAdmin(http.HandlerFunc(ch.Add))))
 	mux.HandleFunc("GET /categories", ch.Get)
-	mux.HandleFunc("GET /categories/{id}", ch.GetById)    
+	mux.HandleFunc("GET /categories/{id}", ch.GetById)
 	mux.Handle("PUT /categories/{id}", requireAuth(requireAdmin(http.HandlerFunc(ch.Update))))
 	mux.Handle("DELETE /categories/{id}", requireAuth(requireAdmin(http.HandlerFunc(ch.Delete))))
+	mux.Handle("GET /me/listings", requireAuth(http.HandlerFunc(lh.MyListing)))
+	mux.Handle("GET /me/listings/{id}", requireAuth(http.HandlerFunc(lh.GetMyListingById)))
 
 	handler := globalLimiter(middleware.RequestID(mux))
 

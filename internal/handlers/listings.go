@@ -55,9 +55,8 @@ func NewListingHandler(db *sql.DB, logger *slog.Logger, storage *storage.Client)
 
 func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-
+	requestID := middleware.RequestIDFromContext(ctx)
 	// lh.db.QueryContext(ctx, `SELECT pg_sleep(10) FROM listings LIMIT 1`)
-
 	filters, err := parseListingsFilters(r.URL.Query())
 	if err != nil {
 		var verr *ValidationError
@@ -67,6 +66,13 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		httpx.ValidationError(w, err.Error(), http.StatusBadRequest, httpx.CodeValidationFailed, "")
+		return
+	}
+
+	status := r.URL.Query().Get("status")
+	if status != "" && status != statusReady {
+		lh.logger.Info("public listings: status not allowed", "status", status, "request_id", requestID)
+		httpx.ValidationError(w, "status: must be ready", http.StatusBadRequest, httpx.CodeValidationFailed, "status")
 		return
 	}
 

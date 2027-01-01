@@ -54,7 +54,7 @@ func validateSlug(slug, field string) error {
 		if ok := (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r == '-'); !ok {
 			return &ValidationError{
 				Field: field,
-				Msg: "is not the valid slug",
+				Msg:   "is not the valid slug",
 			}
 		}
 	}

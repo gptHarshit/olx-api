@@ -76,6 +76,13 @@ func (lh ListingHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	lh.writeListingsPage(w, r, filters)
+
+}
+
+func (lh ListingHandler) writeListingsPage(w http.ResponseWriter, r *http.Request, filters listingsFilters) {
+	ctx := r.Context()
+
 	limit, err := parseListingLimit(r.URL.Query().Get("limit"))
 	if err != nil {
 		lh.logger.Error("parseListingLimit: failed", "err", err)

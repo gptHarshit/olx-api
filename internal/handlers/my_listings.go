@@ -18,8 +18,8 @@ func (lh ListingHandler) MyListing(w http.ResponseWriter, r *http.Request) {
 
 	userID, ok := middleware.UserIDFromContext(ctx)
 	if !ok {
-		lh.logger.Error("user Id: My Listings", "requestID", requestId, "userID", userID)
-		httpx.Error(w, "not a valid user", http.StatusBadRequest, httpx.CodeInvalidID)
+		lh.logger.Error("my listings: user id missing in context", "request_id", requestId)
+		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
 		return
 	}
 
@@ -37,13 +37,6 @@ func (lh ListingHandler) MyListing(w http.ResponseWriter, r *http.Request) {
 
 	filters.UserID = &userID
 
-	limit, err := parseListingLimit(r.URL.Query().Get("limit"))
-	if err != nil {
-		lh.logger.Error("parseListingLimit: failed", "err", err)
-		httpx.ValidationError(w, err.Error(), http.StatusBadRequest, httpx.CodeValidationFailed, "limit")
-		return
-	}
-
 	rawStatus := strings.TrimSpace(r.URL.Query().Get("status"))
 	filters.Status = "" // default: sab status
 	if rawStatus != "" {
@@ -55,62 +48,7 @@ func (lh ListingHandler) MyListing(w http.ResponseWriter, r *http.Request) {
 		}
 		filters.Status = status
 	}
-
-	after := r.URL.Query().Get("after")
-	rows, err := lh.queryListings(ctx, filters, after, limit+1)
-	if errors.Is(err, errInvalidCursor) {
-		httpx.ValidationError(w, "invalid cursor", http.StatusBadRequest, httpx.CodeValidationFailed, "after")
-		return
-	}
-
-	if err != nil {
-		lh.logger.Error("listing query error", "err", err)
-		httpx.Error(w, "Failed to fetch listings", http.StatusInternalServerError, httpx.CodeInternalError)
-		return
-	}
-
-	defer rows.Close()
-
-	listings, err := lh.collapse(rows)
-	if err != nil {
-		lh.logger.Error("collpase listings failed", "err", err)
-		httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
-		return
-	}
-
-	out := ListListingsResponse{Data: listings}
-	if len(listings) > limit {
-		out.Data = listings[:limit]
-		lastRow := out.Data[len(out.Data)-1]
-		id, err := uuid.Parse(lastRow.ID)
-		if err != nil {
-			lh.logger.Error("bad listings id from db", "listing_id", lastRow.ID, "err", err)
-			httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
-			return
-		}
-
-		cursor, err := encodeCursor(listingCursor{
-			ID:        id,
-			CreatedAt: lastRow.CreatedAt,
-			Version:   cursorVersion,
-		})
-
-		if err != nil {
-			lh.logger.Error("encode cursor failed", "err", err)
-			httpx.Error(w, "something went wrong", http.StatusInternalServerError, httpx.CodeInternalError)
-			return
-		}
-
-		out = ListListingsResponse{
-			Data:       out.Data,
-			NextCursor: &cursor,
-		}
-	}
-
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-
-	_ = json.NewEncoder(w).Encode(out)
+	lh.writeListingsPage(w, r, filters)
 }
 
 func (lh ListingHandler) GetMyListingById(w http.ResponseWriter, r *http.Request) {

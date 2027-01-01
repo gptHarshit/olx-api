@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS listings_user_pagination_index;
